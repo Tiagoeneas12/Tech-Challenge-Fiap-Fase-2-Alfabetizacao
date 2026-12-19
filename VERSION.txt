@@ -1,0 +1,2 @@
+Scaffold version: AWS-primary / GCP-source-only
+Status: starter structure; review TODOs before cloud execution.

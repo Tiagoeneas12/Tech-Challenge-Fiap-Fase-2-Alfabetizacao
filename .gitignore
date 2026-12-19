@@ -1,0 +1,45 @@
+# Configuração local e segredos
+.env
+.env.*
+!.env.example
+.aws/
+.config/gcloud/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.json
+service-account*.json
+application_default_credentials.json
+
+# Ambientes e caches Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Dados locais, logs e saídas temporárias
+data/raw/
+data/processed/
+data/tmp/
+*.parquet
+*.csv
+*.jsonl
+logs/
+tmp/
+*.log
+dist/
+build/
+
+# IDE / sistema operacional
+.idea/
+.vscode/*.log
+.DS_Store
+Thumbs.db
