@@ -25,6 +25,7 @@ class Settings:
     athena_workgroup: str
     athena_database: str
     athena_results_s3_uri: str
+    batch_page_size: int = 50_000
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -63,6 +64,7 @@ class Settings:
             athena_results_s3_uri=os.getenv(
                 "ATHENA_RESULTS_S3_URI", ""
             ).strip(),
+            batch_page_size=int(os.getenv("BATCH_PAGE_SIZE", "50000")),
         )
 
     def validate_batch(self) -> None:
@@ -76,6 +78,8 @@ class Settings:
                 "Preencha no arquivo .env as variáveis obrigatórias: "
                 + ", ".join(missing)
             )
+        if self.batch_page_size < 1:
+            raise ValueError("BATCH_PAGE_SIZE deve ser maior que zero.")
 
     def validate_athena(self) -> None:
         if not self.athena_results_s3_uri.startswith("s3://"):

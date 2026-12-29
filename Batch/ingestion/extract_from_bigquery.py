@@ -1,6 +1,5 @@
 """Extrai as tabelas da Base dos Dados no GCP e grava os arquivos na Bronze S3."""
 
-import os
 from pathlib import Path
 
 from Batch.ingestion.table_registry import REQUIRED_TABLES
@@ -30,10 +29,6 @@ def run_extraction(tables: tuple[str, ...] = REQUIRED_TABLES) -> list[dict]:
     """Executa as consultas em sequência e retorna os resultados por tabela."""
     settings = Settings.from_env()
     settings.validate_batch()
-    page_size = int(os.getenv("BATCH_PAGE_SIZE", "50000"))
-    if page_size < 1:
-        raise ValueError("BATCH_PAGE_SIZE deve ser maior que zero.")
-
     run_id = new_run_id("batch")
     results = []
 
@@ -44,7 +39,7 @@ def run_extraction(tables: tuple[str, ...] = REQUIRED_TABLES) -> list[dict]:
             table_name=table_name,
             settings=settings,
             run_id=run_id,
-            page_size=page_size,
+            page_size=settings.batch_page_size,
         )
         results.append(result)
         print(result)

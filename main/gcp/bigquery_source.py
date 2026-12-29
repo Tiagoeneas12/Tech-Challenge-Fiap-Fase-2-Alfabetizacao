@@ -7,6 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from google.cloud import bigquery
 
+from Batch.bronze.paths import bronze_object_prefix
 from main.aws.clients import aws_client
 from main.config.settings import Settings
 
@@ -116,9 +117,8 @@ def export_query_pages_to_s3(
         buffer.seek(0)
 
         key = (
-            f"{settings.s3_prefix}/bronze/oficial/{table_name}/"
-            f"ingestion_date={ingestion_date}/run_id={run_id}/"
-            f"part-{part_number:05d}.parquet"
+            bronze_object_prefix(settings.s3_prefix, table_name, run_id, ingestion_date)
+            + f"part-{part_number:05d}.parquet"
         )
         s3.put_object(
             Bucket=settings.s3_bucket,
