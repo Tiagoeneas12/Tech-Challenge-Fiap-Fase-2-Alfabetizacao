@@ -1,5 +1,7 @@
 # Dependências da aplicação: apenas Python + SDKs AWS/GCP e arquivos Parquet.
 boto3>=1.35,<2
+# Necessário para usar as credenciais do comando "aws login".
+botocore[crt]>=1.35,<2
 google-cloud-bigquery>=3.25,<4
 pandas>=2.2,<3
 pyarrow>=18,<25
