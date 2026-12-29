@@ -52,12 +52,18 @@ def register_tables() -> list[dict]:
         results.append({"step": sql_file.name, **result})
         print(results[-1])
 
-    for table_name in REQUIRED_TABLES:
+    results.extend(refresh_partitions(settings, REQUIRED_TABLES))
+    return results
+
+
+def refresh_partitions(settings: Settings, tables: tuple[str, ...]) -> list[dict]:
+    """Registra no Athena as pastas de carga novas (ingestion_date/run_id) como partições."""
+    results = []
+    for table_name in tables:
         sql = f"MSCK REPAIR TABLE {settings.athena_database}.{table_name}"
         result = execute_athena_query(sql, settings)
         results.append({"step": f"partitions:{table_name}", **result})
         print(results[-1])
-
     return results
 
 

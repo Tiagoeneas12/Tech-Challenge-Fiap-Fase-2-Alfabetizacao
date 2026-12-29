@@ -83,6 +83,7 @@ def export_query_pages_to_s3(
     settings: Settings,
     run_id: str,
     page_size: int = 50_000,
+    max_bytes_billed: int | None = None,
 ) -> dict:
     """
     Consulta o BigQuery em páginas e grava cada página em Parquet no S3.
@@ -95,7 +96,10 @@ def export_query_pages_to_s3(
         raise ValueError("page_size deve ser maior que zero.")
 
     client = create_bigquery_client(settings)
-    query_job = client.query(sql)
+    # Trava de custo no próprio BigQuery: se a consulta passar do limite, ela é recusada
+    # antes de cobrar qualquer byte.
+    job_config = bigquery.QueryJobConfig(maximum_bytes_billed=max_bytes_billed)
+    query_job = client.query(sql, job_config=job_config)
     row_iterator = query_job.result(page_size=page_size)
     source_schema = arrow_schema_from_bigquery(row_iterator.schema)
     s3 = aws_client("s3")
