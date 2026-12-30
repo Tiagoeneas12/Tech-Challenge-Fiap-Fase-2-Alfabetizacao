@@ -156,12 +156,12 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
 
 Cada integrante deve manter seu próprio .env local. Nunca envie esse arquivo ao GitHub. O repositório contém apenas o modelo .env.example. 8. Autenticação nas nuvens
 8.1. AWS — ambiente principal
-A autenticação local deve utilizar AWS IAM Identity Center/SSO ou um perfil já configurado no AWS CLI.
-aws configure sso
-Depois do cadastro do perfil:
-aws sso login --profile NOME_DO_PERFIL
-aws sts get-caller-identity --profile NOME_DO_PERFIL
-No .env, informe o nome do perfil em AWS_PROFILE e a região do projeto em AWS_REGION.
+A conta do projeto não tem IAM Identity Center (SSO), que não está disponível no plano gratuito. Cada integrante entra com o próprio usuário pelo AWS CLI v2:
+aws login --profile tech-challenge --region us-east-2
+aws sts get-caller-identity --profile tech-challenge
+O comando abre o navegador para o login e guarda uma sessão temporária na máquina. Quando a sessão expirar, basta rodar o aws login de novo.
+Para o Python usar essa sessão, é necessário o pacote botocore[crt], que já está no requirements.txt.
+No .env, informe o nome do perfil em AWS_PROFILE e a região do projeto em AWS_REGION (us-east-2, a região da conta).
 
 A função Lambda deverá utilizar sua própria execution role. Não devem ser inseridas access keys no código.
 8.2. GCP — leitura da fonte BigQuery
@@ -185,17 +185,27 @@ python -m ruff check main Batch Streaming tests
 O GitHub Actions executa automaticamente as verificações de Ruff e os testes unitários em eventos de push e Pull Request. 10. Como iniciar os módulos do projeto
 Esta seção identifica os pontos de entrada existentes e os pré-requisitos para sua execução. A presença de um arquivo ou comando não significa que a pipeline completa já esteja pronta.
 10.1. Batch — extração para a Bronze
-O ponto de entrada preparado é:
+Carga das 7 tabelas da Base dos Dados (BigQuery) para a Bronze no S3:
 python -m Batch.ingestion.extract_from_bigquery
+Na primeira vez, criar o banco e as tabelas da Bronze no Glue/Athena:
+python -m Batch.bronze.register_tables
+Para medir o tamanho da Bronze no S3 (FinOps):
+python -m Batch.finops.measure_aws_usage
+
 Antes de executar, é necessário:
 
-1. Configurar o acesso ao BigQuery e à AWS.
-2. Criar o bucket S3 e conceder as permissões necessárias.
-3. Conferir o schema real das tabelas da Base dos Dados.
-4. Revisar as consultas em Batch/ingestion/queries/.
-5. Selecionar as colunas necessárias e avaliar o volume processado, especialmente na tabela alunos.
-6. Substituir os templates que ainda contêm TODO e SELECT \*.
-   Status: o módulo de extração e a gravação em Parquet no S3 estão estruturados, mas as consultas de origem ainda precisam ser revisadas antes da primeira execução real.
+1. Fazer o login na AWS (seção 8.1) e configurar o acesso ao BigQuery (seção 8.2).
+2. Preencher no .env o bucket, a região, o projeto GCP de billing e as configurações do Athena.
+
+O que a carga faz, para cada tabela:
+
+1. Roda um dry run no BigQuery e interrompe a carga se a estimativa passar de BATCH_MAX_BYTES_BILLED.
+2. Executa a consulta de Batch/ingestion/queries/ e grava Parquet em tech-challenge-alfabetizacao/bronze/oficial/<tabela>/ingestion_date=<data>/run_id=<id>/.
+3. Acrescenta em cada linha run_id, ingested_at, source_system e source_table.
+4. Registra o resultado (linhas, bytes, duração e status) em ops/pipeline_runs/.
+5. No fim, atualiza as partições das tabelas no Athena.
+
+Status: concluído. Primeira carga completa em 29/12/2026 (6.138.097 linhas nas 7 tabelas), validada no Athena. Evidência em docs/evidencias/carga_bronze_2026-12-29.txt e custos em docs/cost-estimation.md.
    10.2. Batch — transformações Silver e Gold
    As consultas SQL serão organizadas em:
 
@@ -278,8 +288,8 @@ A tabela de estimativa deve ser mantida em [cost-estimation.md](docs/cost-estima
     Estrutura do repositório e divisão de responsabilidades Criadas
     Configuração inicial Python e dependências Criadas
     Verificações automáticas com Ruff e pytest Configuradas no GitHub Actions
-    Cliente de leitura BigQuery e módulo de exportação para S3 Estruturados; dependem de consultas revisadas e acesso cloud
-    Consultas SQL de origem Templates; precisam ser validados e finalizados
+    Cliente de leitura BigQuery e módulo de exportação para S3 Concluídos; primeira carga completa da Bronze em 29/12/2026
+    Consultas SQL de origem Concluídas; colunas conferidas no schema da fonte
     Transformações Silver e Gold Organização preparada; desenvolvimento pendente
     Producer e publicação Kinesis Estrutura preparada; depende dos recursos AWS
     Consumer Lambda, DynamoDB e SQS Estrutura preparada; integração e testes AWS pendentes

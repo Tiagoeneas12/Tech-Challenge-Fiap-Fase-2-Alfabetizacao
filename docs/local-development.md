@@ -14,7 +14,7 @@
 2. Criar um ambiente virtual local.
 3. Instalar `requirements.txt` e `requirements-dev.txt`.
 4. Copiar `.env.example` para `.env` e preencher somente identificadores e configurações não secretas.
-5. Configurar AWS SSO/perfil local.
+5. Fazer o login na AWS com o perfil local (aws login).
 6. Configurar Google ADC para consultar BigQuery.
 7. Executar testes unitários.
 
@@ -48,13 +48,16 @@ cp .env.example .env
 
 ## Autenticação AWS
 
+A conta do projeto não tem SSO (indisponível no plano gratuito). Cada integrante usa o próprio usuário com o `aws login` do AWS CLI v2:
+
 ```bash
-aws configure sso
-aws sso login --profile <perfil-do-projeto>
-aws sts get-caller-identity --profile <perfil-do-projeto>
+aws login --profile tech-challenge --region us-east-2
+aws sts get-caller-identity --profile tech-challenge
 ```
 
-No `.env`, configure `AWS_PROFILE=<perfil-do-projeto>` e `AWS_REGION=<regiao-do-projeto>`. O perfil precisa existir na máquina de cada integrante. Em Lambda, remova `AWS_PROFILE` e use a execution role.
+O comando abre o navegador para o login. A sessão é temporária: quando expirar, rode o `aws login` de novo. O Python só usa essa sessão com o pacote `botocore[crt]`, que já está no `requirements.txt`.
+
+No `.env`, configure `AWS_PROFILE=tech-challenge` e `AWS_REGION=us-east-2` (a região da conta; outras regiões são bloqueadas). Em Lambda, remova `AWS_PROFILE` e use a execution role.
 
 ## Autenticação GCP (somente para a fonte)
 
