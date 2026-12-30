@@ -3,7 +3,7 @@
 | Serviço | Unidade | Quantidade medida | Região/preço unitário | Custo mensal projetado |
 |---|---|---:|---|---:|
 | BigQuery (GCP) | bytes processados | 476.053.504 bytes cobrados por carga completa da Bronze (0,043% de 1 TiB) | Sob demanda: 1 TiB/mês gratuito; acima, US$ 6,25/TiB | US$ 0,00 (dentro da faixa gratuita) |
-| Transferência GCP → AWS | GB transferidos | ~0,17 GB gravados no S3 por carga (Parquet) | Entrada de dados no S3 sem custo; saída do BigQuery pela API de resultados a confirmar na calculadora do Google | A confirmar |
+| Transferência GCP → AWS | GB transferidos | ~0,17 GB gravados no S3 por carga (Parquet) | Sem custo: a página de preços do BigQuery (seção Data extraction pricing) informa que não há cobrança de extração ou transferência ao ler resultados de consultas pela API do BigQuery, que é o que a ingestão usa (não usa a Storage Read API). Entrada de dados no S3 também é gratuita | US$ 0,00 |
 | Amazon S3 | GB-mês + requisições | Bronze: 167.910.534 bytes (0,17 GB) e 218 objetos por carga | us-east-2, S3 Standard: US$ 0,023/GB-mês (conferir na calculadora); PUT: US$ 0,005/1.000 | US$ 0,004/mês com 1 carga; ~US$ 0,05/mês após 12 cargas guardadas |
 | AWS Glue Data Catalog | objetos/requisições, se aplicável | 1 banco, 7 tabelas e as partições de cada carga | Primeiro 1 milhão de objetos e de requisições por mês gratuitos | US$ 0,00 |
 | Amazon Athena | bytes escaneados | DDL e MSCK REPAIR: 0 bytes (medido nas 15 execuções) | us-east-2: US$ 5,00/TB escaneado; limite de 1 GiB por consulta no workgroup | US$ 0,00 para o registro; consultas analíticas a medir na Silver/Gold |
