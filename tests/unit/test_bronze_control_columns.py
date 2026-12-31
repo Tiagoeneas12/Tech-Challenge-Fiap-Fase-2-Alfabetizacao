@@ -23,18 +23,18 @@ def test_inteiro_com_vazio_continua_inteiro():
     assert table.column("nivel_alfabetizacao").to_pylist() == [None, 3]
 
 
-def test_colunas_de_controle_sao_acrescentadas():
+def test_colunas_de_controle_sao_acrescentadas_sem_run_id():
     table = pa.table({"ano": pa.array([2023, 2024], pa.int64())})
     momento = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
-    result = add_control_columns(table, "batch-001", momento, "uf")
+    result = add_control_columns(table, momento, "uf")
     assert result.column_names == [
         "ano",
-        "run_id",
         "ingested_at",
         "source_system",
         "source_table",
     ]
-    assert result.column("run_id").to_pylist() == ["batch-001", "batch-001"]
+    # run_id é partição (fica no caminho do S3), não coluna do arquivo
+    assert "run_id" not in result.column_names
     assert result.column("source_table").to_pylist() == ["uf", "uf"]
     assert result.column("source_system").to_pylist()[0] == "basedosdados_bigquery"
     assert result.column("ingested_at").to_pylist()[0] == momento

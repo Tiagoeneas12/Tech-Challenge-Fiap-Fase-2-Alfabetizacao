@@ -7,10 +7,9 @@
 | Amazon S3 | GB-mês + requisições | Bronze: 167.910.534 bytes (0,17 GB) e 218 objetos por carga | us-east-2, S3 Standard: US$ 0,023/GB-mês (conferir na calculadora); PUT: US$ 0,005/1.000 | US$ 0,004/mês com 1 carga; ~US$ 0,05/mês após 12 cargas guardadas |
 | AWS Glue Data Catalog | objetos/requisições, se aplicável | 1 banco, 7 tabelas e as partições de cada carga | Primeiro 1 milhão de objetos e de requisições por mês gratuitos | US$ 0,00 |
 | Amazon Athena | bytes escaneados | DDL e MSCK REPAIR: 0 bytes (medido nas 15 execuções) | us-east-2: US$ 5,00/TB escaneado; limite de 1 GiB por consulta no workgroup | US$ 0,00 para o registro; consultas analíticas a medir na Silver/Gold |
-| Kinesis Data Streams | shard-hours/PUT payload units ou modo escolhido | TODO | Região AWS | TODO |
 | AWS Lambda | invocações + duração | TODO | Região AWS | TODO |
 | DynamoDB | requisições + armazenamento | TODO | Região AWS | TODO |
-| Amazon SQS | requisições | TODO | Região AWS | TODO |
+| Amazon SQS (Standard) | requisições (envio, leitura e exclusão), fila principal e DLQ | TODO | Região AWS | TODO |
 | CloudWatch | logs/métricas/alarms | TODO | Região AWS | TODO |
 
 Não preencher valores fictícios. Registrar região, volume real, preço consultado e premissas de periodicidade. Usar AWS Pricing Calculator e Google Cloud Pricing Calculator.

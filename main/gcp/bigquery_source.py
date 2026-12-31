@@ -41,11 +41,14 @@ def arrow_schema_from_bigquery(bq_schema) -> pa.Schema:
 
 
 def add_control_columns(
-    table: pa.Table, run_id: str, ingested_at: datetime, table_name: str
+    table: pa.Table, ingested_at: datetime, table_name: str
 ) -> pa.Table:
-    """Acrescenta as 4 colunas técnicas do contrato (docs/data-contracts.md)."""
+    """Acrescenta as colunas técnicas do contrato (docs/data-contracts.md).
+
+    O run_id não entra no Parquet: ele fica só no caminho do S3
+    (run_id=<id>/), que o Athena lê como partição.
+    """
     rows = table.num_rows
-    table = table.append_column("run_id", pa.array([run_id] * rows, pa.string()))
     table = table.append_column(
         "ingested_at",
         pa.array([ingested_at] * rows, pa.timestamp("us", tz="UTC")),
@@ -115,7 +118,7 @@ def export_query_pages_to_s3(
             continue
 
         table = pa.Table.from_pylist(records, schema=source_schema)
-        table = add_control_columns(table, run_id, ingested_at, table_name)
+        table = add_control_columns(table, ingested_at, table_name)
         buffer = BytesIO()
         pq.write_table(table, buffer, compression="snappy")
         buffer.seek(0)

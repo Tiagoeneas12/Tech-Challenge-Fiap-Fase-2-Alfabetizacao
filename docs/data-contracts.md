@@ -3,7 +3,7 @@
 ## Batch — origem oficial
 
 Metadados técnicos recomendados em cada saída:
-- `run_id`
+- `run_id` (na Bronze, fica no caminho `run_id=<id>/` e o Athena lê como partição; não é gravado dentro do Parquet)
 - `ingested_at`
 - `source_system` (por exemplo, `basedosdados_bigquery`)
 - `source_table`

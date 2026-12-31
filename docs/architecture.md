@@ -13,13 +13,13 @@ A extração consulta as tabelas oficiais com SQL revisado, mede bytes estimados
 
 ## Streaming
 
-`Python Producer` → `Kinesis Data Streams` → `AWS Lambda Consumer` → `DynamoDB (idempotência)` + `SQS (eventos rejeitados)` + `S3 Bronze/Silver Streaming`.
+`Python Producer` → `Amazon SQS (fila principal)` → `AWS Lambda Consumer` → `DynamoDB (idempotência)` + `SQS DLQ (eventos rejeitados)` + `S3 Bronze/Silver Streaming`.
 
 O consumidor valida eventos, remove duplicidades por `event_id`, registra timestamps e grava `origem = 'simulado'`. Os eventos simulados devem permanecer identificáveis em toda consulta analítica.
 
 ## Operação inicial
 
-A primeira versão é executada por comandos Python e SQL a partir da raiz do repositório. O Streaming é acionado pelo mapeamento Kinesis → Lambda depois de configurado. A automação/orquestração poderá ser adicionada futuramente, mas não faz parte da estrutura atual.
+A primeira versão é executada por comandos Python e SQL a partir da raiz do repositório. O Streaming é acionado pelo gatilho da fila SQS na Lambda depois de configurado. A automação/orquestração poderá ser adicionada futuramente, mas não faz parte da estrutura atual.
 
 ## Diagrama
 
@@ -45,9 +45,9 @@ AWS — S3 / BRONZE (oficial)
                               v
                        Athena / Fase 3
 
-Python Producer → Kinesis → Lambda Consumer
+Python Producer → SQS → Lambda Consumer
                               |       |
-                              |       +--> SQS (eventos inválidos)
+                              |       +--> SQS DLQ (eventos inválidos)
                               +----------> DynamoDB (event_id)
                               |
                               v
