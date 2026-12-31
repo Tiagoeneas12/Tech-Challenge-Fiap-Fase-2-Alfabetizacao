@@ -25,3 +25,25 @@ def athena_query_stats(query_execution_id: str) -> dict:
         "engine_execution_ms": int(stats.get("EngineExecutionTimeInMillis", 0)),
         "query_execution_id": query_execution_id,
     }
+
+
+def main() -> None:
+    """Mede o tamanho da Bronze no S3, tabela por tabela, para o documento de custos."""
+    from Batch.bronze.paths import bronze_table_prefix
+    from Batch.ingestion.table_registry import REQUIRED_TABLES
+    from main.config.settings import Settings
+
+    settings = Settings.from_env()
+    total_bytes, total_objects = 0, 0
+    print("tabela;bytes;objetos")
+    for table_name in REQUIRED_TABLES:
+        prefix = bronze_table_prefix(settings.s3_prefix, table_name)
+        size, objects = s3_prefix_size(settings.s3_bucket, prefix)
+        total_bytes += size
+        total_objects += objects
+        print(f"{table_name};{size};{objects}")
+    print(f"TOTAL;{total_bytes};{total_objects}")
+
+
+if __name__ == "__main__":
+    main()

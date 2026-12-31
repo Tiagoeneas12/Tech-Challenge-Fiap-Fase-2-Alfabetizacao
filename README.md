@@ -48,10 +48,10 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
    Regra importante: a Bronze deve preservar o histórico. Uma nova execução não pode apagar os dados de execuções anteriores.
    4.2. Fluxo Streaming
 7. Um simulador Python gera eventos sintéticos de atualização de indicadores.
-8. O Producer publica esses eventos no Amazon Kinesis Data Streams.
-9. Uma função AWS Lambda recebe os registros e executa o processamento.
+8. O Producer publica esses eventos numa fila do Amazon SQS (Standard).
+9. Uma função AWS Lambda lê as mensagens da fila e executa o processamento.
 10. O consumidor valida os eventos e controla duplicidades por event_id, utilizando DynamoDB.
-11. Eventos rejeitados são encaminhados para uma fila Amazon SQS.
+11. Eventos rejeitados são encaminhados para uma fila SQS separada, de eventos inválidos (DLQ).
 12. Eventos aceitos são armazenados no S3 e devem permanecer identificados com origem = 'simulado'.
     Os eventos sintéticos não podem ser confundidos com os dados oficiais da Base dos Dados.
     4.3. Serviços AWS previstos
@@ -59,10 +59,9 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
     Amazon S3 Armazenamento das camadas Bronze, Silver e Gold, dos eventos e das métricas.
     AWS Glue Data Catalog Catálogo de metadados das tabelas armazenadas no S3.
     Amazon Athena Consulta SQL dos dados armazenados no S3.
-    Amazon Kinesis Data Streams Recepção dos eventos do fluxo Streaming.
     AWS Lambda Execução do consumidor de eventos.
     Amazon DynamoDB Controle de idempotência e duplicidade por event_id.
-    Amazon SQS Fila para eventos inválidos ou rejeitados.
+    Amazon SQS Fila principal que recebe os eventos do Streaming e fila de eventos inválidos (DLQ).
     Amazon CloudWatch Logs, métricas e alarmes operacionais.
     Amazon SNS Possível canal de notificação de falhas, caso seja configurado.
     Ferramentas fora do escopo atual: dbt e Apache Airflow não serão utilizados nesta primeira versão. As transformações serão desenvolvidas em Python/SQL e as etapas serão executadas por comandos documentados. Essas ferramentas poderão ser avaliadas futuramente, se a equipe entender que são necessárias.
@@ -91,7 +90,7 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
     │
     ├── Streaming/
     │ ├── producer/ # Contrato e geração de eventos
-    │ ├── messaging/ # Publicação no Kinesis
+    │ ├── messaging/ # Publicação no SQS
     │ ├── consumer/ # Validação, deduplicação e processamento
     │ └── sql/ # SQL relacionado aos eventos no Athena
     │
@@ -120,7 +119,7 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
     Felipe Batch Extração do BigQuery (GCP) para o S3, ingestão e preservação da Bronze; apoio às medições de custos.
     Fabio Batch Desenvolvimento da Silver, padronização, joins, regras de qualidade e taxa de correspondência dos joins.
     Marcela Batch Desenvolvimento da Gold, indicadores, comparação entre metas e resultados, validação cruzada e preparação da base para a Fase 3.
-    Tiago Streaming Contrato dos eventos, simulador Python e publicação no Kinesis.
+    Tiago Streaming Contrato dos eventos, simulador Python e publicação no SQS.
     Thelson Streaming Consumidor Lambda, validação, deduplicação, dead-letter, gravação no S3 e métricas do Streaming.
     Todos os integrantes devem programar, testar e participar das revisões de código. A documentação de cada módulo deve ser atualizada por quem o desenvolve.
 15. Preparação do ambiente local
@@ -156,12 +155,12 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
 
 Cada integrante deve manter seu próprio .env local. Nunca envie esse arquivo ao GitHub. O repositório contém apenas o modelo .env.example. 8. Autenticação nas nuvens
 8.1. AWS — ambiente principal
-A autenticação local deve utilizar AWS IAM Identity Center/SSO ou um perfil já configurado no AWS CLI.
-aws configure sso
-Depois do cadastro do perfil:
-aws sso login --profile NOME_DO_PERFIL
-aws sts get-caller-identity --profile NOME_DO_PERFIL
-No .env, informe o nome do perfil em AWS_PROFILE e a região do projeto em AWS_REGION.
+A conta do projeto não tem IAM Identity Center (SSO), que não está disponível no plano gratuito. Cada integrante entra com o próprio usuário pelo AWS CLI v2:
+aws login --profile tech-challenge --region us-east-2
+aws sts get-caller-identity --profile tech-challenge
+O comando abre o navegador para o login e guarda uma sessão temporária na máquina. Quando a sessão expirar, basta rodar o aws login de novo.
+Para o Python usar essa sessão, é necessário o pacote botocore[crt], que já está no requirements.txt.
+No .env, informe o nome do perfil em AWS_PROFILE e a região do projeto em AWS_REGION (us-east-2, a região da conta).
 
 A função Lambda deverá utilizar sua própria execution role. Não devem ser inseridas access keys no código.
 8.2. GCP — leitura da fonte BigQuery
@@ -185,17 +184,27 @@ python -m ruff check main Batch Streaming tests
 O GitHub Actions executa automaticamente as verificações de Ruff e os testes unitários em eventos de push e Pull Request. 10. Como iniciar os módulos do projeto
 Esta seção identifica os pontos de entrada existentes e os pré-requisitos para sua execução. A presença de um arquivo ou comando não significa que a pipeline completa já esteja pronta.
 10.1. Batch — extração para a Bronze
-O ponto de entrada preparado é:
+Carga das 7 tabelas da Base dos Dados (BigQuery) para a Bronze no S3:
 python -m Batch.ingestion.extract_from_bigquery
+Na primeira vez, criar o banco e as tabelas da Bronze no Glue/Athena:
+python -m Batch.bronze.register_tables
+Para medir o tamanho da Bronze no S3 (FinOps):
+python -m Batch.finops.measure_aws_usage
+
 Antes de executar, é necessário:
 
-1. Configurar o acesso ao BigQuery e à AWS.
-2. Criar o bucket S3 e conceder as permissões necessárias.
-3. Conferir o schema real das tabelas da Base dos Dados.
-4. Revisar as consultas em Batch/ingestion/queries/.
-5. Selecionar as colunas necessárias e avaliar o volume processado, especialmente na tabela alunos.
-6. Substituir os templates que ainda contêm TODO e SELECT \*.
-   Status: o módulo de extração e a gravação em Parquet no S3 estão estruturados, mas as consultas de origem ainda precisam ser revisadas antes da primeira execução real.
+1. Fazer o login na AWS (seção 8.1) e configurar o acesso ao BigQuery (seção 8.2).
+2. Preencher no .env o bucket, a região, o projeto GCP de billing e as configurações do Athena.
+
+O que a carga faz, para cada tabela:
+
+1. Roda um dry run no BigQuery e interrompe a carga se a estimativa passar de BATCH_MAX_BYTES_BILLED.
+2. Executa a consulta de Batch/ingestion/queries/ e grava Parquet em tech-challenge-alfabetizacao/bronze/oficial/<tabela>/ingestion_date=<data>/run_id=<id>/.
+3. Acrescenta em cada linha ingested_at, source_system e source_table. O run_id fica no caminho da pasta e aparece no Athena como partição.
+4. Registra o resultado (linhas, bytes, duração e status) em ops/pipeline_runs/.
+5. No fim, atualiza as partições das tabelas no Athena.
+
+Status: concluído. Primeira carga completa em 29/12/2026 (6.138.097 linhas nas 7 tabelas), validada no Athena. Evidência em docs/evidencias/carga_bronze_2026-12-29.txt e custos em docs/cost-estimation.md.
    10.2. Batch — transformações Silver e Gold
    As consultas SQL serão organizadas em:
 
@@ -211,8 +220,8 @@ O ponto de entrada preparado é:
 python -m Streaming.producer.publish_events
 Ele depende de:
 
-- Kinesis Data Stream criado;
-- perfil AWS com permissão para publicar registros;
+- fila SQS principal criada;
+- perfil AWS com permissão para enviar mensagens à fila;
 - variáveis de ambiente configuradas.
   O simulador gera eventos sintéticos. Eles devem permanecer identificados por origem = 'simulado'.
   10.4. Streaming — consumidor
@@ -220,7 +229,7 @@ Ele depende de:
 
 Streaming/consumer/lambda_handler.py
 
-A execução na AWS depende da criação da função Lambda, da execution role, do Event Source Mapping do Kinesis, da tabela DynamoDB e da fila SQS. O consumidor deve ser testado na AWS antes de ser considerado implementado. 11. Regras de qualidade e requisitos do desafio
+A execução na AWS depende da criação da função Lambda, da execution role, do gatilho da fila SQS na Lambda (Event Source Mapping), da tabela DynamoDB e da fila de eventos inválidos. O consumidor deve ser testado na AWS antes de ser considerado implementado. 11. Regras de qualidade e requisitos do desafio
 A equipe deve implementar e comprovar, no mínimo:
 
 - Verificação de duplicidade.
@@ -251,9 +260,9 @@ A arquitetura prevê:
   Transferência GCP → AWS Volume transferido e eventual cobrança de saída.
   Amazon S3 Volume armazenado, quantidade de objetos e requisições.
   Amazon Athena Bytes escaneados e duração das consultas.
-  Kinesis Capacidade/uso e volume de registros.
   Lambda Invocações, duração e memória configurada.
-  DynamoDB e SQS Requisições e armazenamento, conforme o modo de cobrança.
+  SQS Quantidade de requisições (envio, leitura e exclusão de mensagens).
+  DynamoDB Requisições e armazenamento, conforme o modo de cobrança.
   CloudWatch Logs, métricas e alarmes utilizados.
   Utilizar as calculadoras oficiais dos provedores e documentar região, unidade, quantidade medida, preço unitário e premissas. Alertas de orçamento ajudam a acompanhar o gasto, mas não devem ser tratados como bloqueio automático de custos.
 
@@ -278,12 +287,12 @@ A tabela de estimativa deve ser mantida em [cost-estimation.md](docs/cost-estima
     Estrutura do repositório e divisão de responsabilidades Criadas
     Configuração inicial Python e dependências Criadas
     Verificações automáticas com Ruff e pytest Configuradas no GitHub Actions
-    Cliente de leitura BigQuery e módulo de exportação para S3 Estruturados; dependem de consultas revisadas e acesso cloud
-    Consultas SQL de origem Templates; precisam ser validados e finalizados
+    Cliente de leitura BigQuery e módulo de exportação para S3 Concluídos; primeira carga completa da Bronze em 29/12/2026
+    Consultas SQL de origem Concluídas; colunas conferidas no schema da fonte
     Transformações Silver e Gold Organização preparada; desenvolvimento pendente
-    Producer e publicação Kinesis Estrutura preparada; depende dos recursos AWS
+    Producer e publicação SQS Estrutura preparada; depende dos recursos AWS
     Consumer Lambda, DynamoDB e SQS Estrutura preparada; integração e testes AWS pendentes
-    Glue Catalog, Athena, S3, Kinesis, Lambda, DynamoDB e SQS Recursos precisam ser configurados na AWS
+    Glue Catalog, Athena, S3, SQS, Lambda e DynamoDB Recursos precisam ser configurados na AWS
     Execução integrada Batch + Streaming Pendente
     Evidências de execução e estimativa de custos com medições Pendentes
 15. Evidências e entrega final
