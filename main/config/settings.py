@@ -1,4 +1,15 @@
-"""Configurações centralizadas e portáveis por ambiente."""
+"""
+Módulo: settings.py
+
+Descrição:
+    Centraliza o carregamento e a validação das variáveis de ambiente da
+    pipeline híbrida (AWS + GCP), incluindo validações específicas para
+    Batch, Athena, Producer e Streaming Consumer via Amazon SQS Standard.
+
+Autor: Thelson Davidy Laureano Fernandes
+Data de criação/atualização: 31/12/2026
+Versão: 1.0
+"""
 
 import os
 from dataclasses import dataclass
@@ -19,7 +30,7 @@ class Settings:
     gcp_bq_billing_project: str
     gcp_bq_source_project: str
     gcp_bq_dataset: str
-    kinesis_stream_name: str
+    sqs_queue_url: str
     dynamodb_idempotency_table: str
     sqs_dead_letter_queue_url: str
     athena_workgroup: str
@@ -46,9 +57,7 @@ class Settings:
             gcp_bq_dataset=os.getenv(
                 "GCP_BQ_DATASET", "br_inep_avaliacao_alfabetizacao"
             ).strip(),
-            kinesis_stream_name=os.getenv(
-                "KINESIS_STREAM_NAME", "alfabetizacao-events"
-            ).strip(),
+            sqs_queue_url=os.getenv("SQS_QUEUE_URL", "").strip(),
             dynamodb_idempotency_table=os.getenv(
                 "DYNAMODB_IDEMPOTENCY_TABLE",
                 "alfabetizacao-processed-events",
@@ -64,6 +73,33 @@ class Settings:
                 "ATHENA_RESULTS_S3_URI", ""
             ).strip(),
         )
+
+    def validate_producer(self) -> None:
+        if not self.sqs_queue_url:
+            raise ValueError("Configure SQS_QUEUE_URL")
+        self._validate_queue(self.sqs_queue_url)
+
+    def validate_streaming(self) -> None:
+        required = {
+            "AWS_S3_BUCKET": self.s3_bucket,
+            "AWS_S3_PREFIX": self.s3_prefix,
+            "DYNAMODB_IDEMPOTENCY_TABLE": self.dynamodb_idempotency_table,
+            "SQS_QUEUE_URL": self.sqs_queue_url,
+            "SQS_DEAD_LETTER_QUEUE_URL": self.sqs_dead_letter_queue_url,
+        }
+        missing = [key for key, value in required.items() if not value]
+        if missing:
+            raise ValueError("Configure " + ", ".join(missing))
+        if self.sqs_queue_url.rstrip("/") == self.sqs_dead_letter_queue_url.rstrip("/"):
+            raise ValueError("A fila de entrada e a DLQ precisam ser distintas.")
+        self.validate_producer()
+        self._validate_queue(self.sqs_dead_letter_queue_url)
+
+    def _validate_queue(self, url: str) -> None:
+        if not url.startswith(f"https://sqs.{self.aws_region}.amazonaws.com/"):
+            raise ValueError("Confira a região das filas SQS e AWS_REGION.")
+        if url.rstrip("/").endswith(".fifo"):
+            raise ValueError("Use filas Standard para este projeto.")
 
     def validate_batch(self) -> None:
         missing = []

@@ -1,11 +1,15 @@
 # Desenvolvimento em máquinas diferentes
 
-## Requisitos comuns
+## Simulação local do streaming
+
+Use Python 3.12 como na Lambda. Com as dependências de desenvolvimento instaladas, execute `python -m scripts.simulate_consumer` na raiz do clone. O [roteiro local](../Streaming/README.md) também lista as dependências mínimas. A simulação dispensa login e arquivo `.env`. O acesso ao BigQuery é exclusivo do Batch.
+
+## Requisitos para o projeto completo
 
 - Python 3.11 ou 3.12.
 - Git.
-- AWS CLI v2.
-- Google Cloud CLI (gcloud).
+- AWS CLI v2 (atualizada, com suporte a `aws login`).
+- Google Cloud CLI (`gcloud`).
 - VS Code é recomendado, mas não obrigatório.
 
 ## Configuração por pessoa
@@ -14,17 +18,17 @@
 2. Criar um ambiente virtual local.
 3. Instalar `requirements.txt` e `requirements-dev.txt`.
 4. Copiar `.env.example` para `.env` e preencher somente identificadores e configurações não secretas.
-5. Configurar AWS SSO/perfil local.
-6. Configurar Google ADC para consultar BigQuery.
+5. Configurar o perfil local na AWS via `aws login`.
+6. Configurar Google ADC para consultar o BigQuery.
 7. Executar testes unitários.
 
-O `.env` nunca deve ser enviado ao Git. Cada membro tem seu próprio perfil AWS e projeto GCP de billing, mas deve usar o mesmo bucket, região, databases, stream e tabelas do projeto compartilhado.
+O `.env` nunca deve ser enviado ao Git. Cada membro tem seu próprio perfil AWS e projeto GCP de billing, mas deve usar o mesmo bucket (`tech-challenge-alfabetizacao-grupo41-2026`), região (`us-east-2`), workgroup Athena (`alfabetizacao-grupo41`), databases Glue, filas SQS (`alfabetizacao-eventos` / `alfabetizacao-dlq`) e tabela DynamoDB (`alfabetizacao-processed-events`) do projeto compartilhado.
 
 ## Windows PowerShell
 
 ```powershell
 git clone <URL_DO_REPOSITORIO>
-cd tech-challenge-alfabetizacao
+cd PosTech-Challenge-Fiap-Fase-2-Alfabetizacao
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -37,7 +41,7 @@ Copy-Item .env.example .env
 
 ```bash
 git clone <URL_DO_REPOSITORIO>
-cd tech-challenge-alfabetizacao
+cd PosTech-Challenge-Fiap-Fase-2-Alfabetizacao
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -46,15 +50,16 @@ pip install -r requirements-dev.txt
 cp .env.example .env
 ```
 
-## Autenticação AWS
+## Autenticação AWS (`aws login` — AWS Projects)
+
+A equipe utiliza AWS Projects em plano pago com créditos. Para acessar a AWS pelo terminal, use o perfil individual da CLI sem chaves estáticas no `.env`.
 
 ```bash
-aws configure sso
-aws sso login --profile <perfil-do-projeto>
-aws sts get-caller-identity --profile <perfil-do-projeto>
+aws login --profile tech-challenge --region us-east-2
+aws sts get-caller-identity --profile tech-challenge
 ```
 
-No `.env`, configure `AWS_PROFILE=<perfil-do-projeto>` e `AWS_REGION=<regiao-do-projeto>`. O perfil precisa existir na máquina de cada integrante. Em Lambda, remova `AWS_PROFILE` e use a execution role.
+No `.env`, configure `AWS_PROFILE=tech-challenge` e `AWS_REGION=us-east-2`. O perfil precisa existir na máquina de cada integrante. **Na AWS Lambda, nunca configure `AWS_PROFILE`** — a função utiliza sua própria execution role (`alfabetizacao-streaming-consumer-role`).
 
 ## Autenticação GCP (somente para a fonte)
 
@@ -78,8 +83,8 @@ python -m pytest -q tests/unit
 ## Observação sobre reprodutibilidade
 
 A pasta e os comandos são portáveis, mas a execução real na nuvem exige:
-- credenciais individuais configuradas;
-- recursos compartilhados da AWS já criados;
+- credenciais individuais configuradas (`aws login` + `gcloud auth application-default login`);
+- recursos compartilhados da AWS já criados em `us-east-2`;
 - permissões IAM correspondentes;
 - projeto GCP de billing para consultas ao BigQuery;
 - consultas SQL com schema validado.

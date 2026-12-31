@@ -1,42 +1,39 @@
-"""AWS Lambda handler para registros provenientes do Kinesis Data Streams."""
+"""
+Módulo: lambda_handler.py
 
-import base64
-import json
+Descrição:
+    Ponto de entrada da função AWS Lambda acionada pelo Amazon SQS Standard
+    com suporte a falhas parciais de lote (ReportBatchItemFailures).
+
+    Processa cada registro do lote individualmente, registra falhas técnicas
+    com o padrão de log `consumer_failed` e devolve apenas os itemIdentifiers
+    que precisam de nova tentativa pelo SQS.
+
+Autor: Thelson Davidy Laureano Fernandes
+Data de criação/atualização: 31/12/2026
+Versão: 1.0
+"""
+
 import logging
 from uuid import uuid4
 
 from main.config.settings import Settings
 from Streaming.consumer.process_event import process_event
 
-logger = logging.getLogger()
+logger = logging.getLogger("Streaming.consumer")
 logger.setLevel(logging.INFO)
 
 
 def lambda_handler(event: dict, context) -> dict:
     settings = Settings.from_env()
-    run_id = getattr(context, "aws_request_id", str(uuid4()))
-    processed = rejected = duplicated = failed = 0
-
-    for record in event.get("Records", []):
+    settings.validate_streaming()
+    run_id = getattr(context, "aws_request_id", None) or str(uuid4())
+    failures = []
+    for record in event["Records"]:
+        message_id = record["messageId"]
         try:
-            encoded = record["kinesis"]["data"]
-            payload = json.loads(base64.b64decode(encoded).decode("utf-8"))
-            status = process_event(payload, settings, run_id)
-            if status == "processed":
-                processed += 1
-            elif status == "rejected":
-                rejected += 1
-            elif status == "duplicate":
-                duplicated += 1
+            process_event(record["body"], settings, run_id, message_id)
         except Exception:
-            failed += 1
-            logger.exception("Falha ao processar registro Kinesis")
-            # A falha é propagada no resultado para permitir retry pelo event source mapping.
-            raise
-
-    return {
-        "processed": processed,
-        "rejected": rejected,
-        "duplicated": duplicated,
-        "failed": failed,
-    }
+            logger.exception("consumer_failed message_id=%s", message_id)
+            failures.append({"itemIdentifier": message_id})
+    return {"batchItemFailures": failures}
