@@ -7,7 +7,7 @@ Todos os integrantes devem desenvolver código. As responsabilidades organizam o
 | **Felipe** | Batch | Extração BigQuery (GCP) → S3 e preservação Bronze; apoio FinOps | `Batch/ingestion/`, `Batch/bronze/`, `Batch/finops/` |
 | **Fabio** | Batch | SQL/Python da Silver, padronização, joins e qualidade | `Batch/sql/silver/`, `main/quality/`, `tests/` |
 | **Marcela** | Batch | SQL/Python da Gold, indicadores, validação cruzada e base da Fase 3 | `Batch/sql/gold/`, `Batch/transformation/` |
-| **Tiago** | Streaming | Contrato de evento, simulador e Producer Kinesis | `Streaming/producer/`, `Streaming/messaging/` |
+| **Tiago** | Streaming | Contrato de evento, simulador e Producer SQS | `Streaming/producer/`, `Streaming/messaging/` |
 | **Thelson** | Streaming | Consumer Lambda, validação, deduplicação, SQS, S3 e monitoramento | `Streaming/consumer/`, `main/monitoring/` |
 
 ## Integração

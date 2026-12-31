@@ -1,21 +1,22 @@
--- Ajustar o LOCATION para o prefixo real do bucket e executar no Athena.
--- Os objetos são JSON Lines no S3. Configure Glue Catalog com o mesmo schema.
+-- Executar no Athena (workgroup alfabetizacao-grupo41) após substituir SEU_BUCKET e SEU_PREFIX.
+-- Todos os campos expostos em português e snake_case (mapeados das chaves JSON da Silver).
 CREATE EXTERNAL TABLE IF NOT EXISTS alfabetizacao_streaming.eventos (
-    event_id string,
-    event_type string,
-    municipio_id string,
+    id_evento string,
+    tipo_evento string,
+    id_municipio string,
     ano int,
     valor_indicador double,
     produzido_em string,
     ingerido_em string,
     origem string,
-    latencia_ms bigint
-)
-PARTITIONED BY (
-    year string,
-    month string,
-    day string
+    latencia_ms bigint,
+    serie string,
+    rede string
 )
 ROW FORMAT SERDE 'org.openx.data.jsonserde.JsonSerDe'
-LOCATION 's3://SEU_BUCKET/SEU_PREFIX/silver/streaming/'
-TBLPROPERTIES ('projection.enabled'='false');
+WITH SERDEPROPERTIES (
+    'mapping.id_evento' = 'event_id',
+    'mapping.tipo_evento' = 'event_type',
+    'mapping.id_municipio' = 'municipio_id'
+)
+LOCATION 's3://SEU_BUCKET/SEU_PREFIX/silver/streaming/';

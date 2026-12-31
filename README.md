@@ -1,6 +1,6 @@
 Tech Challenge — Pipeline Híbrida para Análise da Alfabetização no Brasil
 Fase 2 — Pós-graduação | Arquitetura híbrida AWS + GCP
-Status do repositório: estrutura inicial de desenvolvimento. Existem módulos-base, configurações, consultas-modelo e testes automatizados. A pipeline completa ainda precisa ser desenvolvida, configurada nos provedores cloud e executada de ponta a ponta. Este README diferencia o que já existe do que ainda depende da equipe.
+**Situação em 30/12/2026.** A equipe registrou [três testes AWS de streaming](docs/evidencias/README.md) até a Silver. A visão Gold simulada tem SQL no repositório e ainda precisa de evidência no Athena. As sete consultas de origem do Batch continuam como modelos. Veja a [arquitetura](docs/architecture.md) e o [roteiro de validação](docs/validacao-streaming.md).
 
 1. Objetivo do projeto
    Construir uma pipeline híbrida de dados, com processamento Batch e Streaming, para trabalhar com dados públicos relacionados ao Indicador Criança Alfabetizada.
@@ -35,7 +35,9 @@ GCP Consultar e extrair os dados públicos disponibilizados no BigQuery pela Bas
 AWS Armazenar, processar, consultar e monitorar os dados do projeto. Também hospeda a infraestrutura de Streaming.
 O GCP será utilizado somente como origem de leitura. O destino dos dados extraídos será o Amazon S3.
 
-Não fazem parte da arquitetura atual o uso de Cloud Storage, Pub/Sub, Cloud Functions ou Dataflow para processar o projeto. 4. Arquitetura planejada
+O GCP fornece a fonte do Batch. O streaming usa a infraestrutura AWS.
+
+## 4. Arquitetura
 A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela não deve ser interpretada como prova de que todos os recursos já foram implantados ou de que a pipeline está executando em produção.
 4.1. Fluxo Batch
 
@@ -46,23 +48,41 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
 5. As transformações da Silver e da Gold serão desenvolvidas em Python e SQL executado no Amazon Athena.
 6. A camada Gold deverá disponibilizar indicadores e uma base analítica para a Fase 3.
    Regra importante: a Bronze deve preservar o histórico. Uma nova execução não pode apagar os dados de execuções anteriores.
-   4.2. Fluxo Streaming
-7. Um simulador Python gera eventos sintéticos de atualização de indicadores.
-8. O Producer publica esses eventos no Amazon Kinesis Data Streams.
-9. Uma função AWS Lambda recebe os registros e executa o processamento.
-10. O consumidor valida os eventos e controla duplicidades por event_id, utilizando DynamoDB.
-11. Eventos rejeitados são encaminhados para uma fila Amazon SQS.
-12. Eventos aceitos são armazenados no S3 e devem permanecer identificados com origem = 'simulado'.
-    Os eventos sintéticos não podem ser confundidos com os dados oficiais da Base dos Dados.
-    4.3. Serviços AWS previstos
+
+### 4.2. Fluxo Streaming
+
+```mermaid
+flowchart LR
+    P[Producer Python] --> Q[SQS Standard]
+    Q --> L[Lambda]
+    L --> B[S3 Bronze por tentativa]
+    L --> D[DynamoDB por event_id]
+    L --> S[S3 Silver simulada]
+    L --> O[S3 Ops e CloudWatch Logs]
+    L -->|Rejeição| F[DLQ]
+    Q -->|Tentativas esgotadas| F
+    S -. Registro pendente no Athena .-> T[eventos]
+    T -. Consulta pendente .-> G[Gold simulada]
+```
+
+Tiago gera uma atualização municipal por mensagem. A Lambda de Thelson salva o corpo bruto antes da validação. Eventos válidos seguem para a Silver com `origem = 'simulado'`. A [visão Gold](Streaming/sql/README.md) seleciona a atualização mais recente por município, ano, série e rede. Ela consulta a Silver quando executada, sem gravar outra cópia no S3.
+
+| Aspecto | Batch oficial | Streaming simulado |
+|---|---|---|
+| Frequência | Uma extração por execução manual, sem agenda definida | O gerador envia uma sequência finita. Com o gatilho ativo, a Lambda recebe até cinco mensagens por lote, janela zero |
+| Latência | Depende da próxima carga e de sua duração. Medição pendente | Produção até início do consumo. Primeiro evento registrado em 3.868 ms, sem incluir a consulta Gold |
+| Garantias | Cada execução tem um novo `run_id`. Repetir a carga pode repetir dados | Entrega pelo menos uma vez, sem ordem garantida. A Lambda informa falhas individuais e o DynamoDB controla duplicatas por `event_id` com TTL de 30 dias após conclusão |
+
+Thelson acompanha as falhas do Consumer e Tiago verifica a publicação. Hoje a detecção comprovada depende de inspeção dos logs, métricas e filas. Falta testar o alerta de DLQ e de `consumer_failed` e medir o intervalo até a notificação. O alarme de consumo do Athena tem outra finalidade.
+
+### 4.3. Serviços AWS previstos
     Serviço Papel no projeto
     Amazon S3 Armazenamento das camadas Bronze, Silver e Gold, dos eventos e das métricas.
     AWS Glue Data Catalog Catálogo de metadados das tabelas armazenadas no S3.
     Amazon Athena Consulta SQL dos dados armazenados no S3.
-    Amazon Kinesis Data Streams Recepção dos eventos do fluxo Streaming.
     AWS Lambda Execução do consumidor de eventos.
     Amazon DynamoDB Controle de idempotência e duplicidade por event_id.
-    Amazon SQS Fila para eventos inválidos ou rejeitados.
+    Amazon SQS Fila de entrada e fila de rejeitados.
     Amazon CloudWatch Logs, métricas e alarmes operacionais.
     Amazon SNS Possível canal de notificação de falhas, caso seja configurado.
     Ferramentas fora do escopo atual: dbt e Apache Airflow não serão utilizados nesta primeira versão. As transformações serão desenvolvidas em Python/SQL e as etapas serão executadas por comandos documentados. Essas ferramentas poderão ser avaliadas futuramente, se a equipe entender que são necessárias.
@@ -91,7 +111,7 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
     │
     ├── Streaming/
     │ ├── producer/ # Contrato e geração de eventos
-    │ ├── messaging/ # Publicação no Kinesis
+    │ ├── messaging/ # Publicação no SQS Standard
     │ ├── consumer/ # Validação, deduplicação e processamento
     │ └── sql/ # SQL relacionado aos eventos no Athena
     │
@@ -120,7 +140,7 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
     Felipe Batch Extração do BigQuery (GCP) para o S3, ingestão e preservação da Bronze; apoio às medições de custos.
     Fabio Batch Desenvolvimento da Silver, padronização, joins, regras de qualidade e taxa de correspondência dos joins.
     Marcela Batch Desenvolvimento da Gold, indicadores, comparação entre metas e resultados, validação cruzada e preparação da base para a Fase 3.
-    Tiago Streaming Contrato dos eventos, simulador Python e publicação no Kinesis.
+    Tiago Streaming Contrato dos eventos, simulador Python e publicação no SQS Standard.
     Thelson Streaming Consumidor Lambda, validação, deduplicação, dead-letter, gravação no S3 e métricas do Streaming.
     Todos os integrantes devem programar, testar e participar das revisões de código. A documentação de cada módulo deve ser atualizada por quem o desenvolve.
 15. Preparação do ambiente local
@@ -155,13 +175,11 @@ A arquitetura abaixo representa o desenho de trabalho definido pela equipe. Ela 
   Edite o arquivo .env e preencha as configurações necessárias para o ambiente compartilhado da equipe, como região AWS, bucket S3, nomes dos recursos e projeto GCP de faturamento do BigQuery.
 
 Cada integrante deve manter seu próprio .env local. Nunca envie esse arquivo ao GitHub. O repositório contém apenas o modelo .env.example. 8. Autenticação nas nuvens
-8.1. AWS — ambiente principal
-A autenticação local deve utilizar AWS IAM Identity Center/SSO ou um perfil já configurado no AWS CLI.
-aws configure sso
-Depois do cadastro do perfil:
-aws sso login --profile NOME_DO_PERFIL
-aws sts get-caller-identity --profile NOME_DO_PERFIL
-No .env, informe o nome do perfil em AWS_PROFILE e a região do projeto em AWS_REGION.
+8.1. AWS — ambiente principal (`us-east-2`)
+A equipe utiliza AWS Projects em plano pago com créditos. Para o acesso local à AWS, use o perfil individual da CLI sem chaves estáticas no `.env`.
+aws login --profile tech-challenge --region us-east-2
+aws sts get-caller-identity --profile tech-challenge
+No .env, informe o nome do perfil em AWS_PROFILE=tech-challenge e a região do projeto em AWS_REGION=us-east-2.
 
 A função Lambda deverá utilizar sua própria execution role. Não devem ser inseridas access keys no código.
 8.2. GCP — leitura da fonte BigQuery
@@ -206,21 +224,11 @@ Antes de executar, é necessário:
   Antes de executar, é necessário criar/configurar os recursos AWS correspondentes, registrar as tabelas no Glue Data Catalog e preencher no .env o workgroup, o database e o caminho S3 de resultados do Athena.
 
 Os arquivos README.md dentro das pastas SQL orientam o trabalho de cada camada. As consultas de negócio serão desenvolvidas pela equipe.
-10.3. Streaming — publicação de eventos
-O ponto de entrada preparado é:
-python -m Streaming.producer.publish_events
-Ele depende de:
+10.3. Streaming via SQS e Lambda
 
-- Kinesis Data Stream criado;
-- perfil AWS com permissão para publicar registros;
-- variáveis de ambiente configuradas.
-  O simulador gera eventos sintéticos. Eles devem permanecer identificados por origem = 'simulado'.
-  10.4. Streaming — consumidor
-  O ponto de entrada preparado para implantação na AWS Lambda é:
+Consulte [configuração, testes e implantação do Consumer](Streaming/README.md). A publicação real exige o argumento `--aws`.
 
-Streaming/consumer/lambda_handler.py
-
-A execução na AWS depende da criação da função Lambda, da execution role, do Event Source Mapping do Kinesis, da tabela DynamoDB e da fila SQS. O consumidor deve ser testado na AWS antes de ser considerado implementado. 11. Regras de qualidade e requisitos do desafio
+11. Regras de qualidade e requisitos do desafio
 A equipe deve implementar e comprovar, no mínimo:
 
 - Verificação de duplicidade.
@@ -235,7 +243,11 @@ A equipe deve implementar e comprovar, no mínimo:
 - Tratamento de eventos inválidos e duplicados no Streaming.
   Um join que não encontra correspondência pode propagar valores nulos sem gerar erro. Por isso, o match rate precisa ser calculado depois de cada junção, com um limite mínimo definido e justificado pela equipe.
 
-Valores ausentes não devem ser convertidos automaticamente em zero. A ausência de uma meta também não deve ser interpretada como meta não atingida. 12. Monitoramento e FinOps
+Valores ausentes não devem ser convertidos automaticamente em zero. A ausência de uma meta também não deve ser interpretada como meta não atingida.
+
+## 12. Monitoramento e FinOps
+
+Consulte a [tabela de medições e projeções pendentes](docs/cost-estimation.md).
 Monitoramento
 A arquitetura prevê:
 
@@ -251,7 +263,6 @@ A arquitetura prevê:
   Transferência GCP → AWS Volume transferido e eventual cobrança de saída.
   Amazon S3 Volume armazenado, quantidade de objetos e requisições.
   Amazon Athena Bytes escaneados e duração das consultas.
-  Kinesis Capacidade/uso e volume de registros.
   Lambda Invocações, duração e memória configurada.
   DynamoDB e SQS Requisições e armazenamento, conforme o modo de cobrança.
   CloudWatch Logs, métricas e alarmes utilizados.
@@ -280,12 +291,12 @@ A tabela de estimativa deve ser mantida em [cost-estimation.md](docs/cost-estima
     Verificações automáticas com Ruff e pytest Configuradas no GitHub Actions
     Cliente de leitura BigQuery e módulo de exportação para S3 Estruturados; dependem de consultas revisadas e acesso cloud
     Consultas SQL de origem Templates; precisam ser validados e finalizados
-    Transformações Silver e Gold Organização preparada; desenvolvimento pendente
-    Producer e publicação Kinesis Estrutura preparada; depende dos recursos AWS
-    Consumer Lambda, DynamoDB e SQS Estrutura preparada; integração e testes AWS pendentes
-    Glue Catalog, Athena, S3, Kinesis, Lambda, DynamoDB e SQS Recursos precisam ser configurados na AWS
+    Transformações Silver e Gold do Batch pendentes. Streaming com Silver implementada e SQL Gold a validar.
+    Producer e publicação SQS Standard Implementado e validado com publicação real na AWS (`alfabetizacao-eventos`)
+    Consumer Lambda, DynamoDB e SQS com testes reais até a Silver, incluindo duplicata e rejeição na DLQ.
+    Glue Catalog, Athena, S3, Lambda, DynamoDB e SQS Provisionados em `us-east-2` (pendentes: databases Glue `silver/gold/streaming`, lifecycle S3 45d e alarmes CloudWatch de DLQ/Consumer)
     Execução integrada Batch + Streaming Pendente
-    Evidências de execução e estimativa de custos com medições Pendentes
+    Evidências parciais do streaming. Estimativa mensal, alertas, consultas Gold e execução Batch pendentes.
 15. Evidências e entrega final
     As evidências devem ser guardadas em docs/evidencias/, sem credenciais ou dados sensíveis. Exemplos:
 
